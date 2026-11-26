@@ -533,6 +533,42 @@ details.albumdata[open] > summary svg { transform: none; }
 .vlinks { gap: 6px; }
 .framevid { width: 100%; max-height: 360px; background: #000; border-radius: 10px; }
 
+/* Fitas VHS: sub-abas de Digitalizações, trechos com tempo, imagens escaneadas */
+.subtabs { display: flex; gap: 8px; padding-top: 16px; overflow-x: auto; scrollbar-width: none; }
+.subtabs::-webkit-scrollbar { display: none; }
+.subtab {
+  flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px; line-height: 1.2;
+  border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-weight: 650; font-size: .92rem;
+}
+.subtab .c { font-family: var(--font-mono); font-size: .78rem; font-weight: 400; }
+.subtab[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ground); }
+.cover.tv { aspect-ratio: 4 / 3; }
+.tc { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.track-n.tc { min-width: 4.6em; font-size: .84rem; color: var(--ink-2); }
+.marks { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+.mark { flex: none; width: 128px; display: grid; gap: 2px; padding: 0 0 6px; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; background: var(--surface); color: inherit; text-align: left; }
+.mark .cover { border-radius: 0; }
+.mark:hover { border-color: var(--ink-3); }
+.mark.used { opacity: .6; }
+.mark-t { padding: 0 8px; font-size: .84rem; font-weight: 700; }
+.mark-k { padding: 0 8px; font-size: .76rem; color: var(--ink-3); }
+.seghits { display: grid; gap: 1px; margin-top: 2px; }
+.seghit { font-size: .82rem; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seghit .mono { color: var(--accent); }
+.choicecard { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); }
+.filecard { display: grid; gap: 3px; padding: 12px; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); justify-items: start; }
+.filecard + .filecard { margin-top: 8px; }
+.filecard-t { overflow-wrap: anywhere; font-size: .9rem; }
+.sha { overflow-wrap: anywhere; font-size: .74rem; }
+.segthumb { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; align-items: center; }
+.segthumb:empty { display: none; }
+.scangrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.scancard { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); align-content: start; }
+.scancard.current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.scanimg { display: block; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
+.scanimg img { display: block; width: 100%; height: 180px; object-fit: contain; }
+.scancard .btnrow { gap: 6px; }
+
 /* Cabeçalho do remux, no estilo da página de um filme no Jellyfin */
 .hero { position: relative; overflow: hidden; border-radius: 14px; background: var(--label); color: var(--label-ink); }
 .hero-bg { position: absolute; inset: 0; }
@@ -635,6 +671,11 @@ details.albumdata[open] > summary svg { transform: none; }
     <div class="note warn nudge" style="margin-top:14px"><p><strong>O Acervo foi atualizado em outra aba.</strong> Recarregue esta página para continuar salvando.</p><button class="btn" type="button" onclick="location.reload()">Recarregar</button></div>
   </div>
 
+  <nav id="subtabs" class="wrap gutter subtabs" aria-label="Partes de Digitalizações" hidden>
+    <button type="button" class="subtab" id="sub-vhs" aria-pressed="false">Fitas VHS <span class="c" id="count-vhs">0</span></button>
+    <button type="button" class="subtab" id="sub-digi" aria-pressed="false">Discos e outras mídias <span class="c" id="count-outros">0</span></button>
+  </nav>
+
   <section id="summary" class="wrap gutter summary" aria-label="Resumo por status" hidden>
     <div class="bar" id="bar" aria-hidden="true"></div>
     <div class="legend" id="legend" role="group" aria-label="Filtrar por status"></div>
@@ -712,7 +753,7 @@ details.albumdata[open] > summary svg { transform: none; }
 'use strict';
 
 /* ================= Constantes ================= */
-const VERSION = '1.5';
+const VERSION = '1.6';
 
 const MEDIA = [
   { id: 'vinil', label: 'Vinil', dg: 'Vinyl', icon: 'vinyl',
@@ -880,12 +921,13 @@ const DB = {
     if (!('indexedDB' in window)) { this.useMem(); return; }
     try {
       this.db = await new Promise((resolve, reject) => {
-        const r = indexedDB.open('acervo', 3);
+        const r = indexedDB.open('acervo', 4);
         r.onupgradeneeded = () => {
           const db = r.result;
           if (!db.objectStoreNames.contains('items')) db.createObjectStore('items', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('remuxes')) db.createObjectStore('remuxes', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('videos')) db.createObjectStore('videos', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('tapes')) db.createObjectStore('tapes', { keyPath: 'id' });
         };
         r.onsuccess = () => resolve(r.result);
         r.onerror = () => reject(r.error);
@@ -900,7 +942,7 @@ const DB = {
       this.useMem();
     }
   },
-  useMem() { this.mem = { items: new Map(), remuxes: new Map(), videos: new Map() }; },
+  useMem() { this.mem = { items: new Map(), remuxes: new Map(), videos: new Map(), tapes: new Map() }; },
   store(name, mode) { return this.db.transaction(name, mode).objectStore(name); },
   wrap(req) { return new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); }); },
   async all(name) { return this.mem ? [...this.mem[name].values()] : this.wrap(this.store(name, 'readonly').getAll()); },
@@ -1163,7 +1205,9 @@ async function testToken(t) {
 
 /* ================= Estado e lista principal ================= */
 const S = {
-  tab: ['remux', 'video'].includes(store.get('tab')) ? store.get('tab') : 'digi',
+  // 'vhs' e 'digi' são as duas partes da aba Digitalizações; as fitas VHS vêm primeiro
+  tab: ['remux', 'video', 'vhs'].includes(store.get('tab')) ? store.get('tab') : (store.get('digisub') === 'digi' ? 'digi' : 'vhs'),
+  tapes: [],
   items: [],
   remuxes: [],
   videos: [],
@@ -1190,9 +1234,18 @@ const V = {
   sort: store.get('vsort') || 'date_desc',
   view: store.get('vview') === 'list' ? 'list' : 'grid',
 };
+// filtros da parte Fitas VHS (dentro de Digitalizações)
+const TP = {
+  q: '',
+  kind: '',
+  status: '',
+  sort: store.get('tsort') || 'code',
+  view: store.get('tview') === 'list' ? 'list' : 'grid',
+};
 const TABS = ['digi', 'remux', 'video'];
-const F = () => (S.tab === 'remux' ? R : S.tab === 'video' ? V : S);
-const tabList = () => (S.tab === 'remux' ? S.remuxes : S.tab === 'video' ? S.videos : S.items);
+const headerOf = t => (t === 'vhs' ? 'digi' : t);
+const F = () => (S.tab === 'remux' ? R : S.tab === 'video' ? V : S.tab === 'vhs' ? TP : S);
+const tabList = () => (S.tab === 'remux' ? S.remuxes : S.tab === 'video' ? S.videos : S.tab === 'vhs' ? S.tapes : S.items);
 
 const hayCache = new WeakMap();
 function hay(it) {
@@ -1289,11 +1342,13 @@ function itemCard(it) {
 }
 
 function render() {
-  $('#count-digi').textContent = fmtN(S.items.length);
+  $('#count-digi').textContent = fmtN(S.items.length + S.tapes.length);
+  $('#count-vhs').textContent = fmtN(S.tapes.length);
+  $('#count-outros').textContent = fmtN(S.items.length);
   $('#count-remux').textContent = fmtN(S.remuxes.length);
   $('#count-video').textContent = fmtN(S.videos.length);
   $('#fab').hidden = false;
-  if (S.tab === 'remux') renderRemuxes(); else if (S.tab === 'video') renderVideos(); else renderDigi();
+  if (S.tab === 'remux') renderRemuxes(); else if (S.tab === 'video') renderVideos(); else if (S.tab === 'vhs') renderTapes(); else renderDigi();
   renderNudge();
 }
 
@@ -1367,7 +1422,7 @@ function renderEmpty(el) {
 
 function renderNudge() {
   const el = $('#nudge');
-  const n = S.items.length + S.remuxes.length + S.videos.length;
+  const n = S.items.length + S.remuxes.length + S.videos.length + S.tapes.length;
   const last = store.get('last_export');
   const snooze = +(store.get('nudge_snooze') || 0);
   const days = last ? (Date.now() - Date.parse(last)) / 864e5 : Infinity;
@@ -4422,6 +4477,822 @@ function exportVideoCSV() {
   saveFile(csvBlob(cols, rows), `acervo-videos-${todayISO()}.csv`).then(ok => { if (ok) toast('Planilha dos vídeos exportada'); });
 }
 
+/* =====================================================================
+   FITAS VHS (parte principal de Digitalizações)
+   Cada fita é um item de acervo com número de tombo (VHS-0001), descrição
+   física, data e tipo da gravação, conteúdo em trechos com tempo (timestamps
+   do arquivo digitalizado), estado de conservação, digitalização, arquivos
+   com SHA-256, imagens escaneadas (caixa, etiqueta, lombada) e nível de acesso.
+   Trabalha junto com o Catalogar_VHS.bat:
+     1. o .bat analisa o arquivo capturado → NOME.vhs.json (dados técnicos,
+        SHA-256, pontos sugeridos de troca de trecho com miniaturas)
+     2. aqui: "Adicionar fita → Importar análise do .bat", e documentar
+     3. "Exportar ficha para o .bat" → CODIGO.acervo.json; arrastado junto com
+        o vídeo para o .bat, ele monta o pacote de preservação (capítulos,
+        ficha, imagens, manifesto SHA-256 e recortes de clipes para o Ambário)
+   ===================================================================== */
+const TFORMATS = [['VHS', 'VHS'], ['VHS-C', 'VHS-C'], ['S-VHS', 'S-VHS'], ['Betamax', 'Betamax'], ['Video8', 'Video8 / Hi8'], ['MiniDV', 'MiniDV'], ['outro', 'Outro']];
+const TSYSTEMS = [['NTSC', 'NTSC'], ['PAL-M', 'PAL-M'], ['PAL-N', 'PAL-N'], ['PAL', 'PAL'], ['SECAM', 'SECAM'], ['', 'Não sei']];
+const TSPEEDS = [['SP', 'SP'], ['LP', 'LP'], ['EP', 'EP / SLP'], ['misto', 'Misto'], ['', 'Não sei']];
+const TKINDS = [['caseira', 'Gravação caseira'], ['tv', 'Gravação da TV'], ['comercial', 'Fita de fábrica'], ['mista', 'Mista']];
+const TKIND = Object.fromEntries(TKINDS);
+const SEGKINDS = [['caseira', 'Caseira'], ['tv', 'TV'], ['clipe', 'Videoclipe'], ['comercial', 'Comercial'], ['outro', 'Outro']];
+const SEGKIND = Object.fromEntries(SEGKINDS);
+const TDATESRC = [['tela', 'Data na imagem'], ['etiqueta', 'Etiqueta / caixa'], ['conteudo', 'Pelo conteúdo'], ['memoria', 'Lembrança da família'], ['estimada', 'Estimada'], ['', 'Não sei']];
+const TCOND = [['bom', 'Bom'], ['regular', 'Regular'], ['ruim', 'Ruim'], ['', 'Não avaliado']];
+const TISSUES = ['Mofo', 'Fita amassada', 'Fita partida / emendada', 'Dropouts', 'Cor instável', 'Imagem tremendo', 'Áudio ruim', 'Gravação por cima', 'Cortes de pausa (REC)'];
+const TACCESS = [['privado', 'Privado'], ['familia', 'Família'], ['publico', 'Público']];
+const TACCESS_NAME = Object.fromEntries(TACCESS);
+const SCAN_LABELS = ['Frente da caixa', 'Verso da caixa', 'Lombada', 'Etiqueta da fita', 'Etiqueta lateral', 'Outro'];
+const MARK_NAME = { preto: 'tela preta', silencio: 'silêncio', cena: 'troca de cena', inicio: 'início' };
+const PMONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+/* Datas parciais (comum em acervo): "12/06/1994", "06/1994" ou "1994". Guardadas como "1994-06-12", "1994-06" ou "1994". */
+function parsePartial(s) {
+  const t = String(s || '').trim();
+  if (!t) return '';
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(t)) return parseBR(t) || null;
+  let m = /^(\d{1,2})\/(\d{4})$/.exec(t);
+  if (m) return +m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1900 && +m[2] <= 2100 ? `${m[2]}-${pad(+m[1])}` : null;
+  m = /^(\d{4})$/.exec(t);
+  if (m) return +m[1] >= 1900 && +m[1] <= 2100 ? m[1] : null;
+  return null;
+}
+const validPartial = p => typeof p === 'string' && (/^\d{4}$/.test(p) || /^\d{4}-(0[1-9]|1[0-2])$/.test(p) || (/^\d{4}-\d{2}-\d{2}$/.test(p) && !!parseBR(fmtDate(p))));
+function fmtPartial(p) {
+  if (!p) return '';
+  const [y, m, d] = p.split('-');
+  return d ? `${d}/${m}/${y}` : m ? `${m}/${y}` : y;
+}
+function humanPartial(p, approx) {
+  if (!p) return '';
+  const [y, m, d] = p.split('-');
+  const t = d ? `${d}/${m}/${y}` : m ? `${PMONTHS[+m - 1]}/${y}` : y;
+  return (approx ? 'c. ' : '') + t;
+}
+function recRange(t) {
+  if (!t.recDate) return '';
+  const a = humanPartial(t.recDate, t.recApprox);
+  return t.recDateEnd && t.recDateEnd !== t.recDate ? `${a} a ${humanPartial(t.recDateEnd)}` : a;
+}
+function partialField(obj, key, { id, label, hint, onChange }) {
+  const inp = h('input', { class: 'inp', id, value: fmtPartial(obj[key]), placeholder: 'dd/mm/aaaa, mm/aaaa ou aaaa', autocomplete: 'off', inputmode: 'numeric' });
+  const err = h('p', { class: 'err', hidden: true }, 'Use dia/mês/ano, mês/ano ou só o ano (ex.: 12/06/1994, 06/1994 ou 1994).');
+  inp.addEventListener('input', () => {
+    const p = parsePartial(inp.value);
+    obj[key] = p || '';
+    err.hidden = true;
+    onChange && onChange();
+  });
+  inp.addEventListener('blur', () => { if (inp.value.trim() && parsePartial(inp.value) === null) err.hidden = false; });
+  return {
+    el: h('div', { class: 'field' }, h('label', { class: 'lbl', for: id }, label), inp, hint ? h('p', { class: 'fine' }, hint) : null, err),
+    valid: () => !inp.value.trim() || parsePartial(inp.value) !== null,
+    fail() { err.hidden = false; inp.focus({ preventScroll: true }); inp.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
+    sync() { if (document.activeElement !== inp) inp.value = fmtPartial(obj[key]); },
+  };
+}
+
+/* Tempo dentro da fita (do arquivo digitalizado): "1:02:03", "12:34" ou segundos. Mostrado sempre como H:MM:SS. */
+function parseTC(s) {
+  const t = String(s || '').trim().replace(',', '.');
+  if (!t) return null;
+  const parts = t.split(':');
+  if (parts.length > 3 || parts.some(x => !/^\d+(\.\d+)?$/.test(x))) return NaN;
+  return parts.reduce((acc, x) => acc * 60 + parseFloat(x), 0);
+}
+function fmtTC(sec) {
+  if (sec == null || !Number.isFinite(sec)) return '';
+  const s = Math.max(0, Math.floor(sec + 1e-6));
+  return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+}
+function fmtBytes(b) {
+  if (!b) return '';
+  if (b >= 1073741824) return (b / 1073741824).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' GB';
+  if (b >= 1048576) return (b / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MB';
+  return Math.round(b / 1024) + ' KB';
+}
+
+/* ---------- Modelo ---------- */
+function normalizeSeg(x) {
+  const s = (v, max) => (v == null ? '' : String(v)).slice(0, max).trim();
+  const num = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v * 1000) / 1000 : null);
+  const start = num(x.start);
+  let end = num(x.end);
+  if (end != null && start != null && end <= start) end = null;
+  return {
+    id: s(x.id, 80) || uid(),
+    start: start == null ? 0 : start,
+    end,
+    kind: SEGKIND[x.kind] ? x.kind : 'outro',
+    title: s(x.title, 300),
+    date: validPartial(x.date) ? x.date : '',
+    description: s(x.description, 8000),
+    people: s(x.people, 600),
+    place: s(x.place, 300),
+    channel: s(x.channel, 120),
+    program: s(x.program, 200),
+    artist: s(x.artist, 200),
+    song: s(x.song, 200),
+    year: /^(19|20)\d{2}$/.test(String(x.year || '')) ? String(x.year) : '',
+    ambario: x.ambario === true,
+    tags: s(x.tags, 400),
+  };
+}
+function normalizeTape(r) {
+  const s = (v, max = 2000) => (v == null ? '' : String(v)).slice(0, max);
+  const iso = v => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '');
+  const now = new Date().toISOString();
+  const arr = (v, max) => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object').slice(0, max);
+  const pick = (v, list, def) => (list.some(o => o[0] === v) ? v : def);
+  const scans = arr(r.scans, 8).map(x => ({ id: s(x.id, 80) || uid(), label: s(x.label, 60).trim() || 'Outro', data: safeArt(x.data), cover: x.cover === true })).filter(x => x.data);
+  if (scans.length && !scans.some(x => x.cover)) scans[0].cover = true;
+  return {
+    id: s(r.id, 80) || uid(),
+    createdAt: s(r.createdAt, 40) || now,
+    updatedAt: s(r.updatedAt, 40) || now,
+    code: s(r.code, 40).trim(),
+    title: s(r.title, 300).trim(),
+    labelText: s(r.labelText, 2000),
+    format: pick(r.format, TFORMATS, 'VHS'),
+    brand: s(r.brand, 120).trim(),
+    system: pick(r.system, TSYSTEMS, ''),
+    speed: pick(r.speed, TSPEEDS, ''),
+    kind: pick(r.kind, TKINDS, 'caseira'),
+    recDate: validPartial(r.recDate) ? r.recDate : '',
+    recDateEnd: validPartial(r.recDateEnd) ? r.recDateEnd : '',
+    recApprox: r.recApprox === true,
+    dateSource: pick(r.dateSource, TDATESRC, ''),
+    duration: typeof r.duration === 'number' && r.duration > 0 ? r.duration : null,
+    segments: arr(r.segments, 400).map(normalizeSeg).sort((a, b) => a.start - b.start),
+    condition: pick(r.condition, TCOND, ''),
+    issues: (Array.isArray(r.issues) ? r.issues : []).map(x => s(x, 60)).filter(Boolean).slice(0, 20),
+    conditionNote: s(r.conditionNote, 2000),
+    status: STATUS_IDS.includes(r.status) ? r.status : 'concluido',
+    date: iso(r.date),
+    equipment: s(r.equipment, 200).trim(),
+    capture: s(r.capture, 200).trim(),
+    captureNote: s(r.captureNote, 2000),
+    operator: s(r.operator, 120).trim(),
+    files: arr(r.files, 20).map(f => ({
+      name: s(f.name, 300), role: ['matriz', 'acesso', 'outro'].includes(f.role) ? f.role : 'matriz',
+      size: typeof f.size === 'number' && f.size > 0 ? f.size : null, duration: typeof f.duration === 'number' && f.duration > 0 ? f.duration : null,
+      container: s(f.container, 60), video: s(f.video, 200), audio: s(f.audio, 300),
+      sha256: /^[0-9a-f]{64}$/.test(f.sha256 || '') ? f.sha256 : '', analyzed: s(f.analyzed, 40),
+    })).filter(f => f.name),
+    marks: arr(r.marks, 300).map(m => ({
+      t: typeof m.t === 'number' && m.t >= 0 ? m.t : 0, kind: MARK_NAME[m.kind] ? m.kind : 'cena',
+      dur: typeof m.dur === 'number' ? m.dur : null, thumb: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(m.thumb || '') && m.thumb.length < 200000 ? m.thumb : '',
+    })).sort((a, b) => a.t - b.t),
+    scans,
+    shelf: s(r.shelf, 200).trim(),
+    location: s(r.location, 400).trim(),
+    backups: s(r.backups, 400).trim(),
+    access: pick(r.access, TACCESS, 'familia'),
+    accessNote: s(r.accessNote, 1000),
+    notes: s(r.notes, 8000),
+  };
+}
+function nextCode() {
+  let max = 0;
+  for (const t of S.tapes) { const m = /^(?:VHS|FITA)[-_ ]?(\d+)$/i.exec(t.code || ''); if (m) max = Math.max(max, +m[1]); }
+  return 'VHS-' + String(max + 1).padStart(4, '0');
+}
+function blankTape() {
+  return normalizeTape({ id: '', code: nextCode(), status: 'concluido', date: todayISO(), equipment: thist2('equipment')[0] || '', capture: thist2('capture')[0] || '', operator: thist2('operator')[0] || '' });
+}
+const tapeCover = t => ((t.scans.find(x => x.cover) || t.scans[0] || {}).data || '');
+const tapeName = t => t.title || t.code || 'Fita sem título';
+function thist2(key) {
+  const counts = new Map();
+  for (const t of S.tapes) { const v = String(t[key] || '').trim(); if (v) counts.set(v, (counts.get(v) || 0) + 1); }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]);
+}
+function seghist(key) {
+  const counts = new Map();
+  for (const t of S.tapes) for (const x of t.segments) for (const v of (key === 'people' || key === 'tags' ? splitList(x[key]) : [String(x[key] || '').trim()])) if (v) counts.set(v, (counts.get(v) || 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]);
+}
+const segHay = x => norm([x.title, x.description, x.people, x.place, x.channel, x.program, x.artist, x.song, x.tags, SEGKIND[x.kind], humanPartial(x.date)].join(' '));
+const thayCache = new WeakMap();
+function thay(t) {
+  let v = thayCache.get(t);
+  if (!v) {
+    v = norm([t.code, t.title, t.labelText, t.brand, t.format, t.system, TKIND[t.kind], recRange(t), t.notes, t.conditionNote, t.issues.join(' '), t.shelf, t.location,
+      t.files.map(f => f.name).join(' '), t.segments.map(segHay).join(' ')].join(' '));
+    thayCache.set(t, v);
+  }
+  return v;
+}
+function sortTapes(arr) {
+  const tie = (a, b) => collator.compare(a.code || '￿', b.code || '￿') || collator.compare(tapeName(a), tapeName(b));
+  const recKey = t => t.recDate || '';
+  const cmp = {
+    code: tie,
+    rec_asc: (a, b) => byDate(recKey, 'asc')(a, b) || tie(a, b),
+    rec_desc: (a, b) => byDate(recKey, 'desc')(a, b) || tie(a, b),
+    date_desc: (a, b) => byDate(digiKey, 'desc')(a, b) || tie(a, b),
+    date_asc: (a, b) => byDate(digiKey, 'asc')(a, b) || tie(a, b),
+    title: (a, b) => collator.compare(tapeName(a), tapeName(b)) || tie(a, b),
+    recent: byUpdated,
+    added: (a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''),
+  }[TP.sort] || tie;
+  return arr.sort(cmp);
+}
+const tapeArt = (t, eager = false) => artEl(tapeCover(t), { seed: t.code || t.title || '', text: (t.code || '').replace(/^VHS-?0*/i, '') || initials({ title: t.title }), shape: 'poster', ic: 'tape', eager });
+
+/* ---------- Lista ---------- */
+function segMatches(t, q) { return q ? t.segments.filter(x => segHay(x).includes(q)) : []; }
+function tapeRow(t, q) {
+  const sub = [t.code, recRange(t) && 'gravada em ' + recRange(t), t.duration && fmtTC(t.duration)].filter(Boolean);
+  const hits = segMatches(t, q);
+  return h('button', { class: 'row rrow', type: 'button', onclick: () => openTape(t.id) },
+    tapeArt(t),
+    h('span', { class: 'row-main' },
+      h('span', { class: 'row-title' }, tapeName(t)),
+      h('span', { class: 'row-sub' }, h('span', { class: 'mono' }, sub.join(' · ') || '—')),
+      h('span', { class: 'row-tags' },
+        h('span', { class: 'mtag' }, icon('tape', 13), TKIND[t.kind]),
+        t.segments.length ? h('span', { class: 'mtag' }, `${fmtN(t.segments.length)} ${plural(t.segments.length, 'trecho', 'trechos')}`) : null,
+        t.access === 'privado' ? h('span', { class: 'mtag', title: 'Acesso' }, 'privado') : null,
+        pill(t.status), dateTag(t, 'date', 'Data da digitalização')),
+      hits.length ? h('span', { class: 'seghits' }, ...hits.slice(0, 3).map(x => h('span', { class: 'seghit' }, h('span', { class: 'mono' }, fmtTC(x.start)), ' ', x.title || SEGKIND[x.kind])),
+        hits.length > 3 ? h('span', { class: 'seghit' }, `+ ${hits.length - 3} ${plural(hits.length - 3, 'trecho', 'trechos')}`) : null) : null));
+}
+function tapeCard(t, q) {
+  const cv = tapeArt(t);
+  cv.append(h('span', { class: 'sdot st-' + t.status }));
+  if (t.code) cv.append(h('span', { class: 'ltag tl' }, t.code));
+  if (t.duration) cv.append(h('span', { class: 'dur' }, fmtTC(t.duration)));
+  const hits = segMatches(t, q);
+  return h('button', {
+    class: 'card', type: 'button', onclick: () => openTape(t.id),
+    'aria-label': [t.code, tapeName(t), recRange(t) && 'gravada em ' + recRange(t), TKIND[t.kind], statusLabel(t.status), t.date && 'digitalizada em ' + fmtDate(t.date)].filter(Boolean).join(', '),
+  },
+  cv,
+  h('span', { class: 'card-title' }, tapeName(t)),
+  hits.length ? h('span', { class: 'seghit' }, h('span', { class: 'mono' }, fmtTC(hits[0].start)), ' ', hits[0].title || SEGKIND[hits[0].kind], hits.length > 1 ? ` (+${hits.length - 1})` : '') : null,
+  h('span', { class: 'card-foot' }, h('span', { class: 'card-artist' }, [recRange(t), TKIND[t.kind]].filter(Boolean).join(' · ')), dateTag(t, 'card-date', 'Data da digitalização')));
+}
+function renderTapes() {
+  const total = S.tapes.length;
+  $('#summary').hidden = total === 0;
+  $('#controls').hidden = total === 0;
+  const q = norm(TP.q.trim());
+  const byText = q ? S.tapes.filter(t => thay(t).includes(q)) : S.tapes.slice();
+  const hasKind = t => !TP.kind || t.kind === TP.kind;
+  const counts = { fila: 0, andamento: 0, concluido: 0, refazer: 0 };
+  byText.filter(hasKind).forEach(t => { counts[t.status] = (counts[t.status] || 0) + 1; });
+  paintSummary(counts, TP);
+  const forKind = byText.filter(t => !TP.status || t.status === TP.status);
+  const kc = {};
+  forKind.forEach(t => { kc[t.kind] = (kc[t.kind] || 0) + 1; });
+  const row = $('#medium-chips');
+  const scroll = row.scrollLeft;
+  row.replaceChildren(
+    h('button', { type: 'button', class: 'chip', 'aria-pressed': String(!TP.kind), onclick: () => { TP.kind = ''; render(); } }, 'Todas', h('span', { class: 'c' }, fmtN(forKind.length))),
+    ...TKINDS.filter(([k]) => kc[k] || TP.kind === k).map(([k, label]) => h('button', {
+      type: 'button', class: 'chip', 'aria-pressed': String(TP.kind === k), onclick: () => { TP.kind = TP.kind === k ? '' : k; render(); },
+    }, label, h('span', { class: 'c' }, fmtN(kc[k] || 0)))));
+  row.scrollLeft = scroll;
+  const list = sortTapes(forKind.filter(hasKind));
+  const box = $('#items');
+  box.className = TP.view === 'grid' ? 'grid' : 'rows';
+  const frag = document.createDocumentFragment();
+  for (const t of list) frag.append(TP.view === 'grid' ? tapeCard(t, q) : tapeRow(t, q));
+  box.replaceChildren(frag);
+  $('#noresults').hidden = !(total > 0 && list.length === 0);
+  const empty = $('#empty');
+  empty.hidden = total !== 0;
+  if (total === 0) renderTapeEmpty(empty);
+}
+function renderTapeEmpty(el) {
+  el.replaceChildren(
+    h('h2', null, 'Nenhuma fita catalogada ainda'),
+    h('p', null, 'Cada fita VHS vira uma ficha de acervo: número de tombo, o que está escrito na etiqueta, quando foi gravada, o que tem nela trecho a trecho (com o tempo exato no arquivo digitalizado), estado da fita, como foi digitalizada e onde estão os arquivos.'),
+    h('ol', { class: 'steps' },
+      h('li', null, h('span', null, h('strong', null, 'Analise o arquivo no PC'), h('br'), 'Arraste a captura para o Catalogar_VHS.bat: ele confere o arquivo, calcula o SHA-256 e acha os pontos onde a gravação muda.')),
+      h('li', null, h('span', null, h('strong', null, 'Importe aqui e documente'), h('br'), 'Adicionar fita → Importar análise do .bat. Depois descreva os trechos, escaneie a caixa e a etiqueta.')),
+      h('li', null, h('span', null, h('strong', null, 'Monte o pacote de preservação'), h('br'), 'Exportar ficha para o .bat e arrastar junto com o vídeo: sai a pasta da fita com capítulos, ficha, imagens e manifesto SHA-256.'))),
+    h('div', { class: 'btnrow' }, h('button', { class: 'btn btn-primary', type: 'button', onclick: openAdd }, icon('plus', 18), 'Adicionar fita')));
+}
+
+/* ---------- Tela: adicionar (nova ou pela análise do .bat) ---------- */
+function addTapeView() {
+  const v = { title: 'Adicionar fita' };
+  v.render = body => {
+    const fileIn = h('input', { type: 'file', hidden: true, id: 'vhs-json' });
+    const msg = h('p', { class: 'msg', role: 'status' });
+    fileIn.addEventListener('change', async () => {
+      const f = fileIn.files && fileIn.files[0];
+      fileIn.value = '';
+      if (!f) return;
+      msg.textContent = '';
+      try { importAnalysis(JSON.parse(await f.text())); } catch (e) { msg.textContent = (e && e.userMsg) || 'Esse arquivo não é a análise do Catalogar_VHS.bat (um arquivo .vhs.json).'; }
+    });
+    body.append(
+      h('div', { class: 'choicecard' },
+        h('strong', null, 'Importar análise do .bat'),
+        h('p', null, 'Escolha o arquivo .vhs.json que o Catalogar_VHS.bat criou ao lado do vídeo. Vêm junto: duração, formato, SHA-256 da matriz e os pontos onde a gravação muda, com miniaturas. Se a fita já estiver no acervo, a análise é juntada a ela.'),
+        h('div', { class: 'btnrow' }, h('button', { class: 'btn btn-primary', type: 'button', onclick: () => fileIn.click() }, icon('upload', 18), 'Escolher .vhs.json')),
+        fileIn, msg),
+      h('div', { class: 'choicecard' },
+        h('strong', null, 'Cadastrar à mão'),
+        h('p', null, 'Para registrar uma fita que ainda não foi digitalizada (fica na fila) ou preencher tudo sem o .bat.'),
+        h('div', { class: 'btnrow' }, h('button', { class: 'btn', type: 'button', onclick: () => Sheet.push(tapeFormView(blankTape(), 'new')) }, icon('plus', 18), 'Nova fita'))));
+  };
+  return v;
+}
+function importAnalysis(data) {
+  if (!data || data.app !== 'acervo-vhs-analise' || !data.arquivo) throw { userMsg: data && data.app === 'acervo-vhs-ficha' ? 'Esse é o arquivo de ficha (.acervo.json), que vai para o .bat. Aqui entra o .vhs.json da análise.' : '' };
+  const a = data.arquivo;
+  const sha = /^[0-9a-f]{64}$/.test(a.sha256 || '') ? a.sha256 : '';
+  const code = String(data.codigo || '').trim();
+  const found = S.tapes.find(t => (code && t.code.toLowerCase() === code.toLowerCase()) || (sha && t.files.some(f => f.sha256 === sha)));
+  const d = found ? clone(found) : blankTape();
+  if (code && !found) d.code = code;
+  const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const file = {
+    name: String(a.nome || ''), role: 'matriz', size: num(a.tamanho), duration: num(a.duracao), container: String(a.formato || ''),
+    video: String(a.video || ''), audio: String(a.audio || ''), sha256: sha, analyzed: String(data.gerado || ''),
+  };
+  const i = d.files.findIndex(f => (sha && f.sha256 === sha) || f.name === file.name);
+  if (i >= 0) d.files[i] = { ...d.files[i], ...file }; else d.files.unshift(file);
+  if (file.duration) d.duration = file.duration;
+  if (Array.isArray(data.marcas)) d.marks = data.marcas.map(m => ({ t: num(m.t) || 0, kind: m.tipo, dur: num(m.dur), thumb: m.jpg || '' }));
+  if (!d.title && data.titulo) d.title = String(data.titulo);
+  const cap = data.captura || {};
+  if (!d.equipment && cap.equipamento) d.equipment = String(cap.equipamento);
+  if (!d.capture && cap.placa) d.capture = String(cap.placa);
+  if (!d.operator && cap.responsavel) d.operator = String(cap.responsavel);
+  // data da digitalização: quando o arquivo da captura foi criado
+  if (/^\d{4}-\d{2}-\d{2}/.test(a.criado || '') && (!found || !d.date)) d.date = a.criado.slice(0, 10);
+  const n = normalizeTape(d);
+  n.id = found ? found.id : '';
+  const view = tapeFormView(n, found ? 'edit' : 'new');
+  view.dirty = true;
+  Sheet.show(view);
+  toast(found ? `Análise juntada à fita ${n.code}. Revise e salve.` : 'Análise importada. Revise e salve.');
+}
+
+/* ---------- Tela: ficha da fita ---------- */
+function tapeHead(draft, formV) {
+  const el = h('div', { class: 'album thead' });
+  el.update = () => {
+    const open = () => Sheet.push(scansView(draft, formV));
+    const meta = [recRange(draft) && 'gravada em ' + recRange(draft), draft.duration && fmtTC(draft.duration), draft.segments.length && `${draft.segments.length} ${plural(draft.segments.length, 'trecho', 'trechos')}`].filter(Boolean).join(' · ');
+    el.replaceChildren(
+      h('button', { class: 'art-btn', type: 'button', 'aria-label': 'Imagens escaneadas', onclick: open }, tapeArt(draft, true), h('span', { class: 'hero-edit' }, icon('pencil', 14))),
+      h('div', { class: 'album-info' },
+        draft.code ? h('p', { class: 'album-m' }, h('span', { class: 'ltag' }, draft.code)) : null,
+        h('p', { class: 'album-t' }, tapeName(draft)),
+        h('p', { class: 'album-a' }, [TKIND[draft.kind], draft.format, draft.system].filter(Boolean).join(' · ')),
+        meta ? h('p', { class: 'album-m' }, meta) : null,
+        h('div', { class: 'album-links' }, h('button', { class: 'linkbtn album-link', type: 'button', onclick: open }, icon('image', 16), draft.scans.length ? `Imagens escaneadas (${draft.scans.length})` : 'Adicionar imagens escaneadas'))));
+  };
+  el.update();
+  return el;
+}
+function choicesField(name, label, options, get, set) {
+  return h('div', { class: 'field', role: 'radiogroup', 'aria-labelledby': 'lbl-' + name },
+    h('div', { class: 'lbl', id: 'lbl-' + name }, label),
+    h('div', { class: 'choices' }, options.map(([val, lab], i) => choice(name, val || '_' + i, lab, get() === val, x => set(x.startsWith('_') ? '' : x)))));
+}
+
+function tapeFormView(draft, mode) {
+  const v = { title: mode === 'edit' ? 'Ficha da fita' : 'Nova fita', dirty: false };
+  const touch = () => { v.dirty = true; };
+  const parts = {};
+  v.refresh = () => { if (Sheet.top === v && parts.head) parts.head.update(); };
+  v.render = (body, foot) => {
+    parts.head = tapeHead(draft, v);
+    const up = () => { parts.head.update(); touch(); };
+    const codeErr = h('p', { class: 'err', hidden: true });
+    const codeIn = h('input', { class: 'inp mono', id: 't-code', value: draft.code, placeholder: 'VHS-0001', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' });
+    codeIn.addEventListener('input', () => { draft.code = codeIn.value.trim(); codeErr.hidden = true; up(); });
+    const rec = partialField(draft, 'recDate', { id: 't-rec', label: 'Data da gravação', onChange: up });
+    const recEnd = partialField(draft, 'recDateEnd', { id: 't-rec2', label: 'Até (se a fita tem gravações de várias datas)', onChange: up });
+    const approx = h('input', { type: 'checkbox', id: 't-approx', checked: draft.recApprox || null });
+    approx.addEventListener('change', () => { draft.recApprox = approx.checked; up(); });
+    const issues = h('div', { class: 'choices' }, TISSUES.map((x, i) => {
+      const inp = h('input', { type: 'checkbox', id: 't-iss-' + i, checked: draft.issues.includes(x) || null });
+      inp.addEventListener('change', () => { draft.issues = inp.checked ? uniq([...draft.issues, x]) : draft.issues.filter(y => y !== x); touch(); });
+      return h('label', { class: 'choice', for: 't-iss-' + i }, inp, h('span', null, x));
+    }));
+    const sd = statusDateBlock(draft, { prefix: 't', isNew: mode === 'new', touch, dateLabel: 'Data da digitalização', needMsg: 'Informe quando a fita foi digitalizada (ou toque em Hoje).' });
+    const hint = sysHint(draft);
+
+    body.append(parts.head,
+      section('Identificação', 'tape',
+        h('div', { class: 'field' }, h('label', { class: 'lbl', for: 't-code' }, 'Número de tombo'), codeIn,
+          h('p', { class: 'fine' }, 'O mesmo número que vai escrito numa etiqueta na fita. Fica no nome dos arquivos e não muda mais.'), codeErr),
+        textField(draft, { id: 't-title', label: 'Título', key: 'title', onInput: up, placeholder: 'Aniversário da Ana e Natal de 1994' }),
+        textArea(draft, { id: 't-label', label: 'Transcrição da etiqueta', key: 'labelText', onInput: touch, rows: 3, placeholder: 'Exatamente como está escrito, com erros e abreviações. Ex.: "NIVER ANA 7 ANOS / NATAL 94"' }),
+        choicesField('tfmt', 'Formato', TFORMATS, () => draft.format, x => { draft.format = x; up(); }),
+        sugField(draft, { id: 't-brand', label: 'Marca e modelo da fita', key: 'brand', onInput: touch, placeholder: 'TDK E-120 HS', sugs: () => uniq([...thist2('brand'), 'TDK E-120', 'Sony T-120', 'BASF E-180', 'Panasonic NV-T120', 'JVC T-120']) }).el,
+        choicesField('tsys', 'Sistema de cor', TSYSTEMS, () => draft.system, x => { draft.system = x; up(); }),
+        hint ? h('p', { class: 'fine', style: 'margin-top:-12px' }, hint) : '',
+        choicesField('tspd', 'Velocidade de gravação', TSPEEDS, () => draft.speed, x => { draft.speed = x; touch(); })),
+      section('Gravação', 'calendar',
+        choicesField('tkind', 'Tipo de gravação', TKINDS, () => draft.kind, x => { draft.kind = x; up(); }),
+        rec.el,
+        h('label', { class: 'check', for: 't-approx' }, approx, 'Data aproximada'),
+        recEnd.el,
+        choicesField('tdsrc', 'De onde vem a data', TDATESRC, () => draft.dateSource, x => { draft.dateSource = x; touch(); })),
+      section(draft.segments.length ? `Conteúdo · ${draft.segments.length} ${plural(draft.segments.length, 'trecho', 'trechos')}` : 'Conteúdo', 'film', segmentsBlock(draft, v)),
+      section('Estado da fita', 'info',
+        choicesField('tcond', 'Conservação', TCOND, () => draft.condition, x => { draft.condition = x; touch(); }),
+        h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Problemas encontrados'), issues),
+        textArea(draft, { id: 't-cnote', label: 'Observações sobre o estado', key: 'conditionNote', onInput: touch, rows: 2, placeholder: 'Ex.: mofo leve no começo, limpei o cabeçote antes de capturar' })),
+      sd.status, sd.date.el,
+      section('Digitalização', 'download',
+        sugField(draft, { id: 't-eq', label: 'Videocassete', key: 'equipment', onInput: touch, placeholder: 'Samsung SV-300W', sugs: () => uniq([...thist2('equipment'), 'Samsung SV-300W']) }).el,
+        sugField(draft, { id: 't-cap', label: 'Placa de captura e programa', key: 'capture', onInput: touch, placeholder: 'Placa, cabo e programa usados', sugs: () => thist2('capture') }).el,
+        textArea(draft, { id: 't-capn', label: 'Como foi capturada', key: 'captureNote', onInput: touch, rows: 2, placeholder: 'Ajustes de tracking, TBC, quantas tentativas, trechos que travaram…' }),
+        sugField(draft, { id: 't-op', label: 'Responsável', key: 'operator', onInput: touch, placeholder: 'Quem digitalizou', sugs: () => thist2('operator') }).el,
+        filesBlock(draft, v)),
+      section('Guarda', 'box',
+        sugField(draft, { id: 't-shelf', label: 'Onde está a fita física', key: 'shelf', onInput: touch, placeholder: 'Caixa 2, prateleira de cima', sugs: () => thist2('shelf') }).el,
+        sugField(draft, { id: 't-loc', label: 'Onde estão os arquivos', key: 'location', onInput: touch, placeholder: 'HD externo 4 TB / Acervo VHS', sugs: () => uniq([...thist2('location'), ...vhist('location'), ...history('location')]) }).el,
+        sugField(draft, { id: 't-bkp', label: 'Cópias de segurança', key: 'backups', onInput: touch, placeholder: 'HD 2 na casa da avó + nuvem', sugs: () => thist2('backups') }).el),
+      section('Acesso', 'key',
+        choicesField('tacc', 'Quem pode ver', TACCESS, () => draft.access, x => { draft.access = x; touch(); }),
+        textArea(draft, { id: 't-accn', label: 'Observações de acesso', key: 'accessNote', onInput: touch, rows: 2, placeholder: 'Ex.: pedir autorização da família antes de publicar trechos caseiros' })),
+      textArea(draft, { id: 't-notes', label: 'Notas', key: 'notes', onInput: touch, rows: 3, placeholder: 'Histórico da fita: de quem era, como chegou até você…' }));
+    if (mode === 'edit') {
+      body.append(h('div', { class: 'danger' },
+        h('button', { class: 'btn', type: 'button', onclick: () => exportTapeFicha(draft) }, icon('download', 18), 'Exportar ficha para o .bat'),
+        h('button', { class: 'btn', type: 'button', onclick: async () => { toast((await copyText(tapeFichaText(normalizeTape(draft)))) ? 'Ficha copiada' : 'Não deu para copiar neste navegador.'); } }, icon('clip', 18), 'Copiar ficha'),
+        h('button', { class: 'btn btn-danger', type: 'button', onclick: () => removeTape(draft.id) }, icon('trash', 18), 'Excluir')));
+    }
+    const saveBtn = h('button', {
+      class: 'btn btn-primary btn-block', type: 'button',
+      onclick: async () => {
+        if (!draft.code) { codeErr.textContent = 'Dê um número de tombo para a fita.'; codeErr.hidden = false; codeIn.focus(); return; }
+        if (S.tapes.some(t => t.id !== draft.id && t.code.toLowerCase() === draft.code.toLowerCase())) { codeErr.textContent = `Já existe uma fita ${draft.code}.`; codeErr.hidden = false; codeIn.focus(); return; }
+        if (!rec.valid()) { rec.fail(); return; }
+        if (!recEnd.valid()) { recEnd.fail(); return; }
+        if (!sd.validate()) return;
+        saveBtn.disabled = true;
+        try {
+          await saveTape(draft);
+          Sheet.close();
+          toast(mode === 'edit' ? 'Ficha salva' : `Fita ${draft.code} salva no acervo`);
+        } catch (e) {
+          saveBtn.disabled = false;
+          toast('Não deu para salvar: ' + ((e && e.message) || 'erro no armazenamento do navegador'));
+        }
+      },
+    }, mode === 'edit' ? 'Salvar ficha' : 'Salvar no acervo');
+    foot.append(saveBtn);
+  };
+  return v;
+}
+// 525 linhas / 29,97 quadros não diz se a fita é NTSC ou PAL-M: no Brasil, gravações da TV são PAL-M
+function sysHint(t) {
+  const f = t.files.find(x => x.role === 'matriz') || t.files[0];
+  if (!f || !f.video) return '';
+  if (/\b(480|486)\b/.test(f.video) || /29[.,]97/.test(f.video)) return 'O arquivo tem 525 linhas / 29,97 quadros: isso vale para NTSC e para PAL-M. No Brasil, o que foi gravado da TV é PAL-M; câmeras importadas costumam ser NTSC.';
+  if (/\b576\b/.test(f.video) || /\b25(\.0+)? ?qps\b/.test(f.video)) return 'O arquivo tem 625 linhas / 25 quadros: PAL, PAL-N ou SECAM.';
+  return '';
+}
+
+/* ---------- Conteúdo: trechos com tempo ---------- */
+function segmentsBlock(draft, formV) {
+  const box = h('div', { class: 'stack' });
+  const segs = draft.segments.slice().sort((a, b) => a.start - b.start);
+  if (draft.marks.length) {
+    const strip = h('div', { class: 'marks' }, ...draft.marks.map(m => {
+      const used = segs.some(x => Math.abs(x.start - m.t) < 2);
+      const cv = h('span', { class: 'cover tv' });
+      if (m.thumb) cv.append(h('img', { src: m.thumb, alt: '', loading: 'lazy', decoding: 'async' })); else cv.append(h('span', { class: 'ph' }, icon('film')));
+      if (used) cv.append(h('span', { class: 'curmark' }, icon('check', 12)));
+      return h('button', { class: 'mark' + (used ? ' used' : ''), type: 'button', title: 'Começar um trecho aqui', onclick: () => Sheet.push(segView(draft, null, formV, { start: m.t, end: nextBoundary(draft, m.t) })) },
+        cv, h('span', { class: 'mark-t mono' }, fmtTC(m.t)), h('span', { class: 'mark-k' }, MARK_NAME[m.kind]));
+    }));
+    box.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Pontos sugeridos pelo .bat'),
+      h('p', { class: 'fine' }, 'Onde a imagem ficou preta, o som sumiu ou a cena mudou de repente: costuma ser onde uma gravação termina e outra começa. Toque para começar um trecho ali.'), strip));
+  }
+  const list = h('div', { class: 'tracks' });
+  for (const x of segs) {
+    const meta = [x.end != null ? 'até ' + fmtTC(x.end) : '', humanPartial(x.date), x.kind === 'caseira' ? x.people : x.kind === 'clipe' ? [x.artist, x.song].filter(Boolean).join(' – ') : [x.channel, x.program].filter(Boolean).join(' · '), x.place].filter(Boolean).join(' · ');
+    list.append(h('div', { class: 'track' },
+      h('button', { class: 'track-main', type: 'button', onclick: () => Sheet.push(segView(draft, x.id, formV)) },
+        h('span', { class: 'track-n tc' }, fmtTC(x.start)),
+        h('span', { class: 'ltag', title: SEGKIND[x.kind] }, SEGKIND[x.kind]),
+        h('span', { class: 'track-text' },
+          h('span', { class: 'track-t' }, x.title || 'Sem título', x.kind === 'clipe' && x.ambario ? h('span', { class: 'flag' }, 'ambário') : null),
+          meta ? h('span', { class: 'track-m' }, meta) : null))));
+  }
+  if (!segs.length) list.append(h('p', { class: 'fine' }, 'Nenhum trecho ainda. Anote o que aparece na fita e em que tempo, como num índice: “0:12:34 Parabéns para você”.'));
+  box.append(list,
+    h('div', { class: 'btnrow' },
+      h('button', { class: 'btn', type: 'button', onclick: () => Sheet.push(segView(draft, null, formV, { start: segs.length ? (segs[segs.length - 1].end || segs[segs.length - 1].start) : 0 })) }, icon('plus', 18), 'Adicionar trecho'),
+      h('button', { class: 'btn', type: 'button', onclick: () => Sheet.push(pasteSegView(draft, formV)) }, icon('clip', 18), 'Colar lista de tempos'),
+      segs.length ? h('button', { class: 'btn', type: 'button', onclick: async () => { toast((await copyText(chaptersText(draft))) ? 'Capítulos copiados (formato do YouTube)' : 'Não deu para copiar.'); } }, 'Copiar capítulos') : null));
+  return box;
+}
+function nextBoundary(draft, t) {
+  const cands = [...draft.marks.map(m => m.t), ...draft.segments.map(x => x.start)].filter(x => x > t + 1).sort((a, b) => a - b);
+  return cands.length ? cands[0] : draft.duration || null;
+}
+function chaptersText(t) {
+  const segs = t.segments.slice().sort((a, b) => a.start - b.start);
+  const lines = segs.map(x => `${fmtTC(x.start)} ${x.title || SEGKIND[x.kind]}`);
+  if (segs.length && segs[0].start > 0) lines.unshift('0:00:00 Início');
+  return lines.join('\n');
+}
+/* "0:12:34 Parabéns", "12:34 - 15:00 Bolo", "[1:02:03] Natal": um trecho por linha */
+function parseSegList(text, duration) {
+  const tc = '(\\d{1,2}(?::\\d{1,2}){1,2}(?:[.,]\\d+)?)';
+  const re = new RegExp(`^\\s*[\\[(]?${tc}[\\])]?(?:\\s*(?:-|–|—|a|até)\\s*[\\[(]?${tc}[\\])]?)?\\s*[-–—:|.)]*\\s*(.*)$`, 'i');
+  const out = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const m = re.exec(line);
+    if (!m) continue;
+    const start = parseTC(m[1]);
+    if (!Number.isFinite(start)) continue;
+    const end = m[2] ? parseTC(m[2]) : null;
+    out.push({ start, end: Number.isFinite(end) ? end : null, title: m[3].trim() });
+  }
+  out.sort((a, b) => a.start - b.start);
+  out.forEach((x, i) => { if (x.end == null) x.end = i + 1 < out.length ? out[i + 1].start : duration || null; });
+  return out;
+}
+function pasteSegView(draft, formV) {
+  const v = { title: 'Colar lista de tempos', dirty: false };
+  v.render = (body, foot) => {
+    const kindDef = { caseira: 'caseira', tv: 'tv', comercial: 'outro', mista: 'outro' }[draft.kind] || 'outro';
+    const ta = h('textarea', { class: 'inp mono', id: 't-paste', rows: '10', placeholder: '0:00:00 Abertura\n0:12:34 Parabéns para você\n0:25:10 Abrindo os presentes\n1:02:03 Natal na casa da avó' });
+    const prev = h('p', { class: 'msg', role: 'status' });
+    const addBtn = h('button', { class: 'btn btn-primary btn-block', type: 'button', disabled: true }, 'Adicionar trechos');
+    const update = () => {
+      const list = parseSegList(ta.value, draft.duration);
+      prev.textContent = list.length ? `${list.length} ${plural(list.length, 'trecho reconhecido', 'trechos reconhecidos')}: ${list.slice(0, 3).map(x => fmtTC(x.start) + ' ' + (x.title || '…')).join(' · ')}${list.length > 3 ? ' …' : ''}` : 'Um trecho por linha, começando pelo tempo.';
+      addBtn.disabled = !list.length;
+      addBtn.textContent = list.length ? `Adicionar ${list.length} ${plural(list.length, 'trecho', 'trechos')}` : 'Adicionar trechos';
+      v.dirty = !!ta.value.trim();
+    };
+    ta.addEventListener('input', update);
+    addBtn.addEventListener('click', () => {
+      const list = parseSegList(ta.value, draft.duration);
+      draft.segments = [...draft.segments, ...list.map(x => normalizeSeg({ ...x, kind: kindDef }))].sort((a, b) => a.start - b.start);
+      formV.dirty = true;
+      v.dirty = false;
+      Sheet.back();
+      toast(`${list.length} ${plural(list.length, 'trecho adicionado', 'trechos adicionados')}`);
+    });
+    body.append(h('p', { class: 'hint' }, 'Cole ou digite um trecho por linha. Aceita “0:12:34 Título”, “12:34 - 15:00 Título” ou o formato de capítulos do YouTube. O fim de cada trecho é o começo do próximo.'),
+      h('div', { class: 'field' }, h('label', { class: 'lbl', for: 't-paste' }, 'Lista'), ta), prev);
+    foot.append(addBtn);
+    update();
+  };
+  v.autofocus = () => $('#t-paste');
+  return v;
+}
+
+function segView(draft, segId, formV, preset = {}) {
+  const isNew = !segId;
+  const cur = isNew ? null : draft.segments.find(x => x.id === segId);
+  const kindDef = { caseira: 'caseira', tv: 'tv', comercial: 'outro', mista: 'outro' }[draft.kind] || 'outro';
+  const x = cur ? clone(cur) : normalizeSeg({ kind: kindDef, ...preset });
+  const v = { title: isNew ? 'Novo trecho' : 'Trecho', dirty: false };
+  const touch = () => { v.dirty = true; };
+  v.render = (body, foot) => {
+    const startIn = h('input', { class: 'inp mono', id: 's-start', value: fmtTC(x.start), inputmode: 'numeric', placeholder: '0:12:34', autocomplete: 'off' });
+    const endIn = h('input', { class: 'inp mono', id: 's-end', value: x.end != null ? fmtTC(x.end) : '', inputmode: 'numeric', placeholder: 'opcional', autocomplete: 'off' });
+    const tcErr = h('p', { class: 'err', hidden: true });
+    startIn.addEventListener('input', () => { tcErr.hidden = true; touch(); paintThumb(); });
+    endIn.addEventListener('input', () => { tcErr.hidden = true; touch(); });
+    const thumbBox = h('div', { class: 'segthumb' });
+    const paintThumb = () => {
+      const t = parseTC(startIn.value);
+      const m = Number.isFinite(t) ? draft.marks.filter(k => k.thumb && k.t <= t + 1).pop() : null;
+      thumbBox.replaceChildren(...(m ? [h('span', { class: 'cover tv' }, h('img', { src: m.thumb, alt: '' })), h('span', { class: 'fine' }, `Quadro mais próximo do .bat: ${fmtTC(m.t)}`)] : []));
+    };
+    const extra = h('div', { class: 'stack' });
+    const paintExtra = () => {
+      const f = [];
+      if (x.kind === 'caseira') {
+        f.push(sugField(x, { id: 's-people', label: 'Quem aparece', key: 'people', onInput: touch, append: true, placeholder: 'Ana, vó Lúcia, tio Zé', sugs: () => seghist('people') }).el);
+      }
+      if (x.kind === 'tv' || x.kind === 'clipe' || x.kind === 'comercial') {
+        f.push(h('div', { class: 'two' },
+          sugField(x, { id: 's-ch', label: 'Canal', key: 'channel', onInput: touch, placeholder: 'Rede Globo', sugs: () => uniq([...seghist('channel'), 'Rede Globo', 'SBT', 'Band', 'Record', 'Manchete', 'MTV Brasil', 'TV Cultura']) }).el,
+          sugField(x, { id: 's-prog', label: 'Programa', key: 'program', onInput: touch, placeholder: 'Fantástico', sugs: () => seghist('program') }).el));
+      }
+      if (x.kind === 'clipe') {
+        const amb = h('input', { type: 'checkbox', id: 's-amb', checked: x.ambario || null });
+        amb.addEventListener('change', () => { x.ambario = amb.checked; touch(); });
+        f.push(h('div', { class: 'two' },
+          sugField(x, { id: 's-art', label: 'Artista', key: 'artist', onInput: touch, placeholder: 'Legião Urbana', sugs: () => seghist('artist') }).el,
+          textField(x, { id: 's-song', label: 'Música', key: 'song', onInput: touch, placeholder: 'Será' })),
+        textField(x, { id: 's-year', label: 'Ano do clipe', key: 'year', onInput: touch, placeholder: '1985', extra: { inputmode: 'numeric', maxlength: '4' } }),
+        h('label', { class: 'check', for: 's-amb' }, amb, 'Recortar para o Ambário (o .bat gera “Artista - Música (ano).mkv”)'));
+      }
+      f.push(sugField(x, { id: 's-place', label: 'Local', key: 'place', onInput: touch, placeholder: 'Casa da vó, Petrolina', sugs: () => seghist('place') }).el);
+      extra.replaceChildren(...f);
+    };
+    const kindField = choicesField('skind', 'Tipo do trecho', SEGKINDS, () => x.kind, k => { x.kind = k; if (k === 'clipe' && !cur) x.ambario = true; touch(); paintExtra(); });
+    const date = partialField(x, 'date', { id: 's-date', label: 'Data deste trecho', hint: 'Se for diferente da data da fita.', onChange: touch });
+    paintExtra();
+    paintThumb();
+    body.append(
+      h('div', { class: 'two' },
+        h('div', { class: 'field' }, h('label', { class: 'lbl', for: 's-start' }, 'Começa em'), startIn),
+        h('div', { class: 'field' }, h('label', { class: 'lbl', for: 's-end' }, 'Termina em'), endIn)),
+      tcErr, thumbBox,
+      kindField,
+      textField(x, { id: 's-title', label: 'Título', key: 'title', onInput: touch, placeholder: 'Parabéns para você' }),
+      textArea(x, { id: 's-desc', label: 'Descrição', key: 'description', onInput: touch, rows: 4, placeholder: 'O que acontece, o que se ouve, detalhes que ajudam a reconhecer pessoas e lugares…' }),
+      date.el, extra,
+      sugField(x, { id: 's-tags', label: 'Palavras-chave', key: 'tags', onInput: touch, append: true, placeholder: 'aniversário, bolo, quintal', sugs: () => seghist('tags') }).el);
+    if (!isNew) {
+      body.append(h('div', { class: 'danger' }, h('button', { class: 'btn btn-danger', type: 'button', onclick: () => {
+        draft.segments = draft.segments.filter(y => y.id !== segId);
+        formV.dirty = true; v.dirty = false; Sheet.back(); toast('Trecho removido');
+      } }, icon('trash', 18), 'Remover trecho')));
+    }
+    foot.append(h('button', {
+      class: 'btn btn-primary btn-block', type: 'button',
+      onclick: () => {
+        const st = parseTC(startIn.value);
+        const en = parseTC(endIn.value);
+        if (!Number.isFinite(st)) { tcErr.textContent = 'Informe onde o trecho começa, ex.: 0:12:34.'; tcErr.hidden = false; startIn.focus(); return; }
+        if (en !== null && (!Number.isFinite(en) || en <= st)) { tcErr.textContent = 'O fim precisa ser depois do começo (ou fique vazio).'; tcErr.hidden = false; endIn.focus(); return; }
+        if (!date.valid()) { date.fail(); return; }
+        if (draft.duration && st > draft.duration + 1) { tcErr.textContent = `A fita tem ${fmtTC(draft.duration)}: esse tempo passa do fim.`; tcErr.hidden = false; startIn.focus(); return; }
+        x.start = st; x.end = en;
+        const n = normalizeSeg(x);
+        draft.segments = [...draft.segments.filter(y => y.id !== n.id), n].sort((a, b) => a.start - b.start);
+        formV.dirty = true; v.dirty = false;
+        Sheet.back();
+      },
+    }, isNew ? 'Adicionar trecho' : 'Salvar trecho'));
+  };
+  v.autofocus = () => (isNew ? $('#s-title') : null);
+  return v;
+}
+
+/* ---------- Arquivos (vindos do .bat) ---------- */
+function filesBlock(draft, formV) {
+  const box = h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Arquivos'));
+  if (!draft.files.length) {
+    box.append(h('p', { class: 'fine' }, 'Os dados técnicos e o SHA-256 do arquivo entram quando você importa a análise do Catalogar_VHS.bat (Adicionar fita → Importar análise).'));
+    return box;
+  }
+  for (const f of draft.files) {
+    box.append(h('div', { class: 'filecard' },
+      h('p', { class: 'filecard-t' }, h('span', { class: 'ltag' }, f.role), ' ', h('span', { class: 'mono' }, f.name)),
+      h('p', { class: 'fine' }, [fmtBytes(f.size), f.duration && fmtTC(f.duration), f.container].filter(Boolean).join(' · ')),
+      f.video ? h('p', { class: 'fine' }, 'Vídeo: ', f.video) : null,
+      f.audio ? h('p', { class: 'fine' }, 'Áudio: ', f.audio) : null,
+      f.sha256 ? h('p', { class: 'fine mono sha', title: 'SHA-256: a “impressão digital” do arquivo. Se um dia não bater, o arquivo foi alterado ou corrompido.' }, 'SHA-256 ', f.sha256) : null,
+      f.analyzed ? h('p', { class: 'fine' }, 'Analisado em ' + fmtDate(f.analyzed.slice(0, 10))) : null,
+      h('button', { class: 'linkbtn', type: 'button', onclick: () => { draft.files = draft.files.filter(y => y !== f); formV.dirty = true; Sheet.rerender(); } }, 'Tirar da ficha')));
+  }
+  return box;
+}
+
+/* ---------- Imagens escaneadas (caixa, etiqueta, lombada…) ---------- */
+function scansView(draft, formV) {
+  const v = { title: 'Imagens escaneadas' };
+  v.render = body => {
+    const fileIn = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, id: 'scan-file' });
+    const msg = h('p', { class: 'msg', role: 'status' });
+    fileIn.addEventListener('change', async () => {
+      const files = [...(fileIn.files || [])].slice(0, 8 - draft.scans.length);
+      fileIn.value = '';
+      if (!files.length) return;
+      msg.replaceChildren(...spinnerLine('Preparando as imagens…'));
+      for (const f of files) {
+        try {
+          // 1600 px: dá para ler letra à mão na etiqueta
+          const data = await fileToArt(f, 1600, 1600);
+          const used = draft.scans.map(x => x.label);
+          draft.scans.push({ id: uid(), label: SCAN_LABELS.find(l => !used.includes(l)) || 'Outro', data, cover: !draft.scans.length });
+        } catch (e) { /* ignora a que não abriu */ }
+      }
+      formV.dirty = true;
+      Sheet.rerender();
+    });
+    const grid = h('div', { class: 'scangrid' }, ...draft.scans.map(sc => {
+      const sel = h('select', { class: 'inp' }, uniq([...SCAN_LABELS, sc.label]).map(l => h('option', { value: l, selected: l === sc.label || null }, l)));
+      sel.addEventListener('change', () => { sc.label = sel.value; formV.dirty = true; });
+      return h('div', { class: 'scancard' + (sc.cover ? ' current' : '') },
+        h('span', { class: 'scanimg' }, h('img', { src: sc.data, alt: sc.label })),
+        selwrap(sel),
+        h('div', { class: 'btnrow' },
+          sc.cover ? h('span', { class: 'flag' }, 'capa') : h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { draft.scans.forEach(y => { y.cover = y === sc; }); formV.dirty = true; Sheet.rerender(); } }, 'Usar como capa'),
+          h('button', { class: 'btn btn-sm', type: 'button', onclick: () => downloadArt(sc.data, `${draft.code || 'fita'} - ${sc.label}`) }, icon('download', 16)),
+          h('button', { class: 'btn btn-sm btn-danger', type: 'button', 'aria-label': 'Remover imagem', onclick: () => { draft.scans = draft.scans.filter(y => y !== sc); if (draft.scans.length && !draft.scans.some(y => y.cover)) draft.scans[0].cover = true; formV.dirty = true; Sheet.rerender(); } }, icon('trash', 16))));
+    }));
+    body.append(
+      h('p', { class: 'hint' }, 'Escaneie a frente e o verso da caixa, a lombada e a etiqueta da fita. Digitalize em boa resolução, sem cortar as bordas: a letra escrita à mão também é documento. Até 8 imagens por fita.'),
+      draft.scans.length ? grid : h('p', { class: 'note' }, 'Nenhuma imagem ainda.'),
+      draft.scans.length < 8 ? h('div', { class: 'btnrow' }, h('button', { class: 'btn btn-primary', type: 'button', onclick: () => fileIn.click() }, icon('upload', 18), 'Adicionar imagens')) : null,
+      fileIn, msg);
+  };
+  return v;
+}
+
+/* ---------- Salvar, excluir, exportar ---------- */
+async function saveTape(draft) {
+  const now = new Date().toISOString();
+  const r = normalizeTape({ ...draft, id: draft.id || uid(), createdAt: draft.createdAt || now, updatedAt: now });
+  await DB.put('tapes', r);
+  const i = S.tapes.findIndex(x => x.id === r.id);
+  if (i >= 0) S.tapes[i] = r; else S.tapes.push(r);
+  draft.id = r.id;
+  draft.createdAt = r.createdAt;
+  render();
+  ensurePersist();
+  return r;
+}
+async function removeTape(id) {
+  const r = S.tapes.find(x => x.id === id);
+  if (!r) { Sheet.close(); return; }
+  if (!confirm(`Excluir a ficha da fita ${r.code}? (Os arquivos no seu computador não são tocados.)`)) return;
+  await DB.del('tapes', id);
+  S.tapes = S.tapes.filter(x => x.id !== id);
+  render();
+  Sheet.close();
+  toast('Ficha excluída', { action: 'Desfazer', duration: 7000, onAction: async () => { await DB.put('tapes', r); S.tapes.push(r); render(); toast('Ficha restaurada'); } });
+}
+function openTape(id) {
+  const r = S.tapes.find(x => x.id === id);
+  if (r) Sheet.show(tapeFormView(clone(r), 'edit'));
+}
+/* Ficha para o Catalogar_VHS.bat: tudo o que está aqui, com as imagens. Ele monta o pacote de preservação. */
+function tapeExportData(t) {
+  return {
+    app: 'acervo-vhs-ficha', versao: 1, gerado: new Date().toISOString(),
+    codigo: t.code, titulo: t.title, etiqueta: t.labelText, formato: t.format, marca: t.brand, sistema: t.system, velocidade: t.speed,
+    tipo: t.kind, tipoNome: TKIND[t.kind],
+    gravacao: { de: t.recDate, ate: t.recDateEnd, aproximada: t.recApprox, fonte: t.dateSource, texto: recRange(t) },
+    duracao: t.duration,
+    estado: { conservacao: t.condition, problemas: t.issues, observacoes: t.conditionNote },
+    digitalizacao: { status: statusLabel(t.status), data: t.date, videocassete: t.equipment, captura: t.capture, como: t.captureNote, responsavel: t.operator },
+    guarda: { fita: t.shelf, arquivos: t.location, copias: t.backups },
+    acesso: t.access, acessoNome: TACCESS_NAME[t.access], acessoNota: t.accessNote,
+    arquivos: t.files.map(f => ({ nome: f.name, papel: f.role, sha256: f.sha256, tamanho: f.size, duracao: f.duration })),
+    trechos: t.segments.map(x => ({
+      inicio: x.start, fim: x.end, tipo: x.kind, tipoNome: SEGKIND[x.kind], titulo: x.title, data: x.date, descricao: x.description,
+      pessoas: x.people, local: x.place, canal: x.channel, programa: x.program, artista: x.artist, musica: x.song, ano: x.year, ambario: x.ambario, tags: x.tags,
+    })),
+    imagens: t.scans.map(sc => ({ rotulo: sc.label, capa: sc.cover, jpg: sc.data })),
+    notas: t.notes,
+  };
+}
+async function exportTapeFicha(draft) {
+  const t = normalizeTape(draft);
+  if (!t.code) { toast('Dê um número de tombo à fita antes.'); return; }
+  const blob = new Blob([JSON.stringify(tapeExportData(t), null, 1)], { type: 'application/json' });
+  if (await saveFile(blob, `${fileSafe(t.code)}.acervo.json`)) toast('Ficha exportada: arraste-a junto com o vídeo para o Catalogar_VHS.bat');
+}
+function tapeFichaText(t) {
+  const L = [`${t.code} — ${tapeName(t)}`];
+  L.push([TKIND[t.kind], [t.format, t.system, t.speed].filter(Boolean).join(' '), t.brand].filter(Boolean).join(' · '));
+  if (t.recDate) L.push(`Gravada em ${recRange(t)}${t.dateSource ? ` (data: ${(TDATESRC.find(d => d[0] === t.dateSource) || [])[1]})` : ''}`);
+  if (t.duration) L.push('Duração: ' + fmtTC(t.duration));
+  if (t.labelText.trim()) L.push('', 'Etiqueta', t.labelText.trim());
+  if (t.segments.length) {
+    L.push('', 'Conteúdo');
+    for (const x of t.segments) {
+      const det = [SEGKIND[x.kind], humanPartial(x.date), x.people, [x.artist, x.song].filter(Boolean).join(' – '), [x.channel, x.program].filter(Boolean).join(' · '), x.place].filter(Boolean).join(' · ');
+      L.push(`${fmtTC(x.start)}${x.end != null ? '–' + fmtTC(x.end) : ''}  ${x.title || 'Sem título'}${det ? ` (${det})` : ''}`);
+      if (x.description.trim()) L.push('    ' + x.description.trim().replace(/\n/g, '\n    '));
+    }
+  }
+  const est = [TCOND.find(c => c[0] === t.condition) && t.condition ? 'Conservação: ' + TCOND.find(c => c[0] === t.condition)[1] : '', t.issues.join(', ')].filter(Boolean).join(' · ');
+  if (est || t.conditionNote) L.push('', 'Estado da fita', [est, t.conditionNote].filter(Boolean).join('\n'));
+  L.push('', `Digitalização: ${statusLabel(t.status)}${t.date ? ' em ' + fmtDate(t.date) : ''}${t.equipment ? ' · ' + t.equipment : ''}${t.capture ? ' · ' + t.capture : ''}${t.operator ? ' · por ' + t.operator : ''}`);
+  for (const f of t.files) L.push(`${f.name}${f.sha256 ? '  SHA-256 ' + f.sha256 : ''}`);
+  L.push(`Acesso: ${TACCESS_NAME[t.access]}${t.accessNote ? ' — ' + t.accessNote : ''}`);
+  if (t.notes.trim()) L.push('', 'Notas', t.notes.trim());
+  return L.join('\n');
+}
+// Uma linha por trecho (o catálogo de verdade); fitas sem trechos saem numa linha só.
+function exportTapeCSV() {
+  const rows = [];
+  for (const t of S.tapes.slice().sort((a, b) => collator.compare(a.code, b.code))) {
+    if (!t.segments.length) rows.push({ t, x: null });
+    for (const x of t.segments) rows.push({ t, x });
+  }
+  const X = (r, k) => (r.x ? r.x[k] : '');
+  const cols = [
+    ['Tombo', r => r.t.code], ['Título da fita', r => r.t.title], ['Tipo de gravação', r => TKIND[r.t.kind]], ['Gravada em', r => recRange(r.t)],
+    ['Formato', r => [r.t.format, r.t.system, r.t.speed].filter(Boolean).join(' ')], ['Duração da fita', r => fmtTC(r.t.duration)],
+    ['Início', r => (r.x ? fmtTC(r.x.start) : '')], ['Fim', r => (r.x && r.x.end != null ? fmtTC(r.x.end) : '')], ['Tipo do trecho', r => (r.x ? SEGKIND[r.x.kind] : '')],
+    ['Título do trecho', r => X(r, 'title')], ['Data do trecho', r => (r.x ? humanPartial(r.x.date) : '')], ['Descrição', r => X(r, 'description')],
+    ['Pessoas', r => X(r, 'people')], ['Local', r => X(r, 'place')], ['Canal', r => X(r, 'channel')], ['Programa', r => X(r, 'program')],
+    ['Artista', r => X(r, 'artist')], ['Música', r => X(r, 'song')], ['Palavras-chave', r => X(r, 'tags')],
+    ['Status', r => statusLabel(r.t.status)], ['Digitalizada em', r => fmtDate(r.t.date)], ['Acesso', r => TACCESS_NAME[r.t.access]],
+    ['Fita física', r => r.t.shelf], ['Arquivos', r => r.t.location], ['SHA-256 da matriz', r => ((r.t.files.find(f => f.role === 'matriz') || {}).sha256 || '')],
+  ];
+  saveFile(csvBlob(cols, rows), `acervo-fitas-${todayISO()}.csv`).then(ok => { if (ok) toast('Planilha das fitas exportada'); });
+}
+
 /* ================= Tela: ajustes, backup ================= */
 function section(title, ic, ...children) {
   return h('section', { class: 'sect' }, h('h3', null, icon(ic, 18), title), ...children);
@@ -4476,9 +5347,9 @@ function settingsView() {
       h('p', { class: 'fine' }, 'Peça a chave grátis em ', h('a', { href: 'https://www.omdbapi.com/apikey.aspx', target: '_blank', rel: 'noopener' }, 'omdbapi.com'),
         ' e clique no link de ativação que chega por e-mail.')));
 
-    const n = S.items.length + S.remuxes.length + S.videos.length;
-    const ni = S.items.length, nr = S.remuxes.length, nv = S.videos.length;
-    const parts = [ni ? `${fmtN(ni)} ${plural(ni, 'digitalização', 'digitalizações')}` : '', nr ? `${fmtN(nr)} ${plural(nr, 'remux', 'remuxes')}` : '', nv ? `${fmtN(nv)} ${plural(nv, 'vídeo recuperado', 'vídeos recuperados')}` : ''].filter(Boolean);
+    const n = S.items.length + S.remuxes.length + S.videos.length + S.tapes.length;
+    const ni = S.items.length, nr = S.remuxes.length, nv = S.videos.length, nt = S.tapes.length;
+    const parts = [nt ? `${fmtN(nt)} ${plural(nt, 'fita VHS', 'fitas VHS')}` : '', ni ? `${fmtN(ni)} ${plural(ni, 'digitalização', 'digitalizações')}` : '', nr ? `${fmtN(nr)} ${plural(nr, 'remux', 'remuxes')}` : '', nv ? `${fmtN(nv)} ${plural(nv, 'vídeo recuperado', 'vídeos recuperados')}` : ''].filter(Boolean);
     const what = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' e ' + parts[parts.length - 1] : parts.join('');
     const last = store.get('last_export');
     // sem "accept": no iPhone ele às vezes deixa arquivos .json cinza no seletor; o conteúdo é validado na importação
@@ -4497,9 +5368,10 @@ function settingsView() {
       h('div', { class: 'btnrow' },
         h('button', { class: 'btn', type: 'button', disabled: !ni || null, onclick: exportCSV }, 'Planilha das digitalizações (CSV)'),
         h('button', { class: 'btn', type: 'button', disabled: !nr || null, onclick: exportRemuxCSV }, 'Planilha dos remuxes (CSV)'),
-        h('button', { class: 'btn', type: 'button', disabled: !nv || null, onclick: exportVideoCSV }, 'Planilha dos vídeos (CSV)')),
+        h('button', { class: 'btn', type: 'button', disabled: !nv || null, onclick: exportVideoCSV }, 'Planilha dos vídeos (CSV)'),
+        h('button', { class: 'btn', type: 'button', disabled: !nt || null, onclick: exportTapeCSV }, 'Planilha das fitas (CSV)')),
       fileIn,
-      h('p', { class: 'fine' }, 'O backup leva as três abas, inclusive as capas e miniaturas enviadas do aparelho. A importação junta os itens: o que não existe aqui é adicionado, e o que existe nos dois lados fica com a versão editada por último.')));
+      h('p', { class: 'fine' }, 'O backup leva tudo (fitas, discos, remuxes e vídeos), inclusive as capas e miniaturas enviadas do aparelho. A importação junta os itens: o que não existe aqui é adicionado, e o que existe nos dois lados fica com a versão editada por último.')));
 
     if (!isStandalone()) {
       body.append(section('Usar como app', 'phone',
@@ -4549,7 +5421,8 @@ async function exportJSON() {
   const items = S.items.slice().sort(byCreated);
   const remuxes = S.remuxes.slice().sort(byCreated);
   const videos = S.videos.slice().sort(byCreated);
-  const data = { app: 'acervo', schema: 3, version: VERSION, exportedAt: new Date().toISOString(), count: items.length, remuxCount: remuxes.length, videoCount: videos.length, items, remuxes, videos };
+  const tapes = S.tapes.slice().sort(byCreated);
+  const data = { app: 'acervo', schema: 4, version: VERSION, exportedAt: new Date().toISOString(), count: items.length, remuxCount: remuxes.length, videoCount: videos.length, tapeCount: tapes.length, items, remuxes, videos, tapes };
   const ok = await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `acervo-backup-${todayISO()}.json`);
   if (ok) { store.set('last_export', new Date().toISOString()); toast('Backup exportado'); renderNudge(); }
 }
@@ -4602,7 +5475,9 @@ async function importFile(file) {
   const arr = Array.isArray(data) ? data : data && Array.isArray(data.items) ? data.items : null;
   const rarr = data && !Array.isArray(data) && Array.isArray(data.remuxes) ? data.remuxes : null;
   const varr = data && !Array.isArray(data) && Array.isArray(data.videos) ? data.videos : null;
-  if (!arr && !rarr && !varr) { toast('Esse arquivo não tem itens do Acervo.'); return; }
+  const tarr = data && !Array.isArray(data) && Array.isArray(data.tapes) ? data.tapes : null;
+  if (data && (data.app === 'acervo-vhs-analise' || data.app === 'acervo-vhs-ficha')) { toast('Esse arquivo é de uma fita: importe em Digitalizações → Fitas VHS → Adicionar fita.'); return; }
+  if (!arr && !rarr && !varr && !tarr) { toast('Esse arquivo não tem itens do Acervo.'); return; }
   let added = 0, updated = 0, kept = 0;
   const merge = (current, list, normalize) => {
     const map = new Map(current.map(i => [i.id, i]));
@@ -4610,7 +5485,7 @@ async function importFile(file) {
     for (const raw of list || []) {
       if (!raw || typeof raw !== 'object') continue;
       const it = normalize(raw);
-      if (!(it.title || it.ytId || it.url)) continue;
+      if (!(it.title || it.ytId || it.url || it.code)) continue;
       const cur = map.get(it.id);
       if (!cur) { added++; toPut.push(it); map.set(it.id, it); }
       else if ((it.updatedAt || '') > (cur.updatedAt || '')) { updated++; toPut.push(it); map.set(it.id, it); }
@@ -4621,14 +5496,17 @@ async function importFile(file) {
   const mi = merge(S.items, arr, normalizeItem);
   const mr = merge(S.remuxes, rarr, normalizeRemux);
   const mv = merge(S.videos, varr, normalizeVideo);
+  const mt = merge(S.tapes, tarr, normalizeTape);
   try {
     await DB.putMany('items', mi.toPut);
     await DB.putMany('remuxes', mr.toPut);
     await DB.putMany('videos', mv.toPut);
+    await DB.putMany('tapes', mt.toPut);
   } catch (e) { toast('Não deu para gravar a importação neste navegador.'); return; }
   S.items = mi.all;
   S.remuxes = mr.all;
   S.videos = mv.all;
+  S.tapes = mt.all;
   render();
   backfillReleaseDates();
   ensurePersist();
@@ -4636,7 +5514,7 @@ async function importFile(file) {
 }
 
 /* ================= Início ================= */
-function openAdd() { Sheet.show(S.tab === 'remux' ? filmSearchView('new') : S.tab === 'video' ? videoFormView(blankVideo(), 'new') : searchView()); }
+function openAdd() { Sheet.show(S.tab === 'remux' ? filmSearchView('new') : S.tab === 'video' ? videoFormView(blankVideo(), 'new') : S.tab === 'vhs' ? addTapeView() : searchView()); }
 function openSettings() { Sheet.show(settingsView()); }
 
 const SORTS = {
@@ -4655,11 +5533,17 @@ const SORTS = {
     ['upload_asc', 'Upload: mais antigos'], ['upload_desc', 'Upload: mais novos'],
     ['title', 'Título (A–Z)'], ['channel', 'Canal (A–Z)'], ['recent', 'Atualizados'], ['added', 'Adicionados'],
   ],
+  vhs: [
+    ['code', 'Código da fita'], ['rec_asc', 'Gravação: mais antigas'], ['rec_desc', 'Gravação: mais novas'],
+    ['date_desc', 'Digitalização: mais recentes'], ['date_asc', 'Digitalização: mais antigas'],
+    ['title', 'Título (A–Z)'], ['recent', 'Atualizados'], ['added', 'Adicionados'],
+  ],
 };
 const TAB_TEXT = {
   digi: { q: 'Filtrar por título, artista, selo, notas…', chips: 'Filtrar por mídia', fab: ' Adicionar', list: 'Digitalizações' },
   remux: { q: 'Filtrar por título, idioma, dublagem, notas…', chips: 'Filtrar por idioma do áudio', fab: ' Adicionar remux', list: 'Remuxes' },
   video: { q: 'Filtrar por título, canal, conteúdo, motivo…', chips: 'Filtrar por tipo de vídeo', fab: ' Adicionar vídeo', list: 'Vídeos recuperados' },
+  vhs: { q: 'Buscar nas fitas: pessoas, festas, programas, canais…', chips: 'Filtrar por tipo de gravação', fab: ' Adicionar fita', list: 'Fitas VHS' },
 };
 function paintControls() {
   const T = TAB_TEXT[S.tab];
@@ -4679,15 +5563,19 @@ function paintControls() {
   $('#fab').lastChild.textContent = T.fab;
   $('#list-section').setAttribute('aria-label', T.list);
   for (const t of TABS) {
-    const on = S.tab === t;
+    const on = headerOf(S.tab) === t;
     $('#tab-' + t).setAttribute('aria-selected', String(on));
     $('#tab-' + t).tabIndex = on ? 0 : -1;
   }
-  $('#main-panel').setAttribute('aria-labelledby', 'tab-' + S.tab);
+  $('#main-panel').setAttribute('aria-labelledby', 'tab-' + headerOf(S.tab));
+  $('#subtabs').hidden = headerOf(S.tab) !== 'digi';
+  $('#sub-vhs').setAttribute('aria-pressed', String(S.tab === 'vhs'));
+  $('#sub-digi').setAttribute('aria-pressed', String(S.tab === 'digi'));
 }
-const SORT_KEY = { digi: 'sort', remux: 'rsort', video: 'vsort' };
-const VIEW_KEY = { digi: 'view', remux: 'rview', video: 'vview' };
+const SORT_KEY = { digi: 'sort', remux: 'rsort', video: 'vsort', vhs: 'tsort' };
+const VIEW_KEY = { digi: 'view', remux: 'rview', video: 'vview', vhs: 'tview' };
 function setTab(tab) {
+  if (tab === 'digi' || tab === 'vhs') store.set('digisub', tab);
   if (S.tab === tab) return;
   S.tab = tab;
   store.set('tab', tab);
@@ -4707,15 +5595,18 @@ function setView(view) {
 async function init() {
   $('#btn-settings').addEventListener('click', openSettings);
   $('#fab').addEventListener('click', openAdd);
-  $('#tab-digi').addEventListener('click', () => setTab('digi'));
+  $('#tab-digi').addEventListener('click', () => setTab(store.get('digisub') === 'digi' ? 'digi' : 'vhs'));
+  $('#sub-vhs').addEventListener('click', () => setTab('vhs'));
+  $('#sub-digi').addEventListener('click', () => setTab('digi'));
   $('#tab-remux').addEventListener('click', () => setTab('remux'));
   $('#tab-video').addEventListener('click', () => setTab('video'));
   $('.tabs').addEventListener('keydown', e => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
-    const i = TABS.indexOf(S.tab);
-    setTab(TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]);
-    $('#tab-' + S.tab).focus();
+    const i = TABS.indexOf(headerOf(S.tab));
+    const next = TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length];
+    setTab(next === 'digi' && store.get('digisub') !== 'digi' ? 'vhs' : next);
+    $('#tab-' + headerOf(S.tab)).focus();
   });
   const fq = $('#filter-q');
   fq.addEventListener('input', debounce(() => { F().q = fq.value; render(); }, 120));
@@ -4729,7 +5620,7 @@ async function init() {
   $('#view-grid').addEventListener('click', () => setView('grid'));
   $('#clear-filters').addEventListener('click', () => {
     fq.value = '';
-    if (S.tab === 'remux') { R.q = ''; R.lang = ''; R.status = ''; } else if (S.tab === 'video') { V.q = ''; V.cat = ''; V.status = ''; } else { S.q = ''; S.medium = ''; S.status = ''; }
+    if (S.tab === 'vhs') { TP.q = ''; TP.kind = ''; TP.status = ''; } else if (S.tab === 'remux') { R.q = ''; R.lang = ''; R.status = ''; } else if (S.tab === 'video') { V.q = ''; V.cat = ''; V.status = ''; } else { S.q = ''; S.medium = ''; S.status = ''; }
     render();
   });
   $('#sheet-close').addEventListener('click', () => Sheet.requestClose());
@@ -4753,6 +5644,11 @@ async function init() {
     S.videos = (await DB.all('videos')).map(normalizeVideo);
   } catch (e) {
     S.videos = [];
+  }
+  try {
+    S.tapes = (await DB.all('tapes')).map(normalizeTape);
+  } catch (e) {
+    S.tapes = [];
   }
   render();
   backfillReleaseDates();

@@ -40,6 +40,29 @@ O token fica salvo só no aparelho e é enviado apenas ao Discogs. Sem token, co
 - **Mesmo álbum em outra mídia**: abra o item e use *Duplicar para outra mídia*.
 - **Capa**: toque na capa do item (ou em *Trocar capa*). Como no EAC, o app procura a edição no **MusicBrainz** e mostra as capas do **Cover Art Archive**; a edição com o mesmo código de barras ou nº de catálogo do seu Discogs vem primeiro, marcada *Sua edição*. Também aparecem todas as imagens da sua edição no **Discogs**, capas de outras edições e a do **iTunes** (que baixa em até 3000 px). Em *Tipo → Todas* aparecem verso, encarte, obi etc. Dá para enviar o scan da sua própria capa ou colar um link. **Baixar** salva a capa escolhida no tamanho original (para usar como `folder.jpg` no rip). *Voltar à do Discogs* desfaz a troca.
 
+## Fitas VHS (Digitalizações → Fitas VHS)
+
+A aba Digitalizações tem duas partes: **Fitas VHS** (abre primeiro) e **Discos e outras mídias** (os LPs, CDs e DVDs de antes). As fitas funcionam junto com o **Catalogar_VHS.bat**, que fica no seu PC (ponha ao lado do Publicar_no_Ambario.bat; usa o mesmo FFmpeg).
+
+**O caminho de cada fita:**
+
+1. **Analisar no PC.** Arraste a captura (o arquivo que o programa de captura gravou) para o Catalogar_VHS.bat. Ele pergunta o número de tombo (se o nome do arquivo já tiver `VHS-0007`, lê sozinho), calcula o **SHA-256** da matriz e passa pela fita inteira procurando onde a gravação muda (tela preta, silêncio, troca brusca de cena). Saem, ao lado do vídeo, `VHS-0007.vhs.json` e `VHS-0007_folha.jpg` (folha de contato: um quadro a cada 30 s ou mais, a fita inteira numa imagem só).
+2. **Documentar no app.** *Adicionar fita → Importar análise do .bat* e escolha o `.vhs.json`. Vêm duração, formato, SHA-256 e os pontos sugeridos com miniatura: toque num ponto para começar um trecho ali, ou use *Colar lista de tempos* (um trecho por linha: `0:12:34 Parabéns para você`). Cada trecho tem tipo (caseira, TV, videoclipe, comercial), título, descrição, data, quem aparece, canal/programa, local e palavras-chave. Escaneie caixa, etiqueta e lombada em *Imagens escaneadas* (a primeira vira a capa).
+3. **Montar o pacote.** Na ficha salva, *Exportar ficha para o .bat* e arraste o `VHS-0007.acervo.json` **junto com o vídeo** para o .bat. Ele confere o SHA-256 da matriz e cria `acervo_vhs\VHS-0007\` com: a matriz intacta (atalho de disco, não gasta espaço), `VHS-0007_acesso.mp4` (H.264 sem entrelaçamento, com **os trechos como capítulos**), a ficha em texto, o `.json`, as imagens, os recortes dos clipes marcados *Recortar para o Ambário* (`para_o_ambario\Artista - Música (1985).mkv`, sem perda) e o manifesto `VHS-0007.sha256`.
+4. **Conferir de tempos em tempos.** Arraste o `.sha256` para o .bat: ele diz se algum arquivo mudou ou sumiu e anota o resultado em `conferencia-AAAA-MM-DD.txt`. Faça isso também nas cópias de segurança.
+
+Reimportar uma análise nova (de outra captura da mesma fita, por exemplo) junta os dados à ficha existente sem apagar o que você escreveu. Fitas que ainda não foram digitalizadas podem ser cadastradas à mão (*Nova fita*) e ficar na fila.
+
+**Boas práticas de arquivista:**
+
+- **Número de tombo** escrito numa etiqueta na própria fita e na caixa. Nunca muda e nunca é reaproveitado, mesmo se a fita for descartada.
+- **Transcreva a etiqueta como está**, com erros e abreviações; a sua interpretação vai no título e nas notas.
+- **Datas parciais são normais**: `06/1994` ou só `1994`. Diga de onde a data veio (imagem, etiqueta, conteúdo, lembrança da família) e marque *aproximada* quando for o caso.
+- **A matriz nunca é alterada.** Cortes, correções de cor e reduções de ruído vão em arquivos derivados. O SHA-256 é a prova de que a matriz é a mesma do dia da captura.
+- **525 linhas / 29,97 quadros vale para NTSC e PAL-M**: o arquivo não diz qual é. O que foi gravado da TV brasileira é PAL-M.
+- **Acesso**: gravações caseiras mostram pessoas, casas e crianças. Marque *Privado* ou *Família* e peça autorização antes de publicar qualquer trecho.
+- **Regra 3-2-1**: três cópias, em dois tipos de mídia, uma fora de casa. Anote onde estão em *Guarda*.
+
 ## Aba Remuxes
 
 Para registrar os BDRemuxes que você montou (por exemplo, juntando uma dublagem de uma fonte ruim a um vídeo melhor com o EternalDub).
@@ -76,9 +99,9 @@ Cada aparelho guarda os próprios dados. Em **Ajustes → Backup**:
 
 - **Exportar backup** gera um arquivo `.json` com tudo. No iPhone, salve em Arquivos ou no iCloud Drive.
 - **Importar backup** junta esse arquivo ao acervo do aparelho: itens novos entram e, quando o mesmo item existe nos dois lados, fica a versão editada por último. É assim que se leva o acervo do iPhone para o computador e vice-versa.
-- **Planilha das digitalizações / dos remuxes / dos vídeos (CSV)** abre no Excel ou no Google Planilhas.
+- **Planilha das digitalizações / das fitas / dos remuxes / dos vídeos (CSV)** abre no Excel ou no Google Planilhas. A das fitas tem uma linha por trecho: é o índice de todo o conteúdo das fitas.
 
-O backup inclui as três abas, com as capas e miniaturas enviadas do aparelho. Backups feitos antes da aba Remuxes continuam importando normalmente.
+O backup inclui tudo (fitas com os scans, discos, remuxes e vídeos), com as capas e miniaturas enviadas do aparelho. Backups feitos antes da aba Remuxes continuam importando normalmente.
 
 ## Atualizar o app
 
